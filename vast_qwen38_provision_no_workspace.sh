@@ -3,6 +3,15 @@ set -Eeuo pipefail
 umask 077
 
 # ==================================================
+# GIT NETWORK FIX FOR VAST.AI
+# ==================================================
+
+# Ignore read-only system Git configuration.
+# Some Vast.ai images rewrite GitHub URLs through ghfast.top,
+# which can return HTTP 403. This bypasses those redirects.
+export GIT_CONFIG_NOSYSTEM=1
+
+# ==================================================
 # CONFIGURATION
 # ==================================================
 
