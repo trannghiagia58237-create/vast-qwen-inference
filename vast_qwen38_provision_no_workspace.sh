@@ -175,26 +175,78 @@ if ! nvcc --list-gpu-code |
     fail "CUDA compiler does not support SM${CUDA_ARCH}"
 fi
 
+
 # ==================================================
-# WAIT FOR VAST.AI SUPERVISOR
+# ENSURE VAST.AI SUPERVISOR IS RUNNING
 # ==================================================
 
-log "Waiting for Supervisor"
+log "Checking Vast.ai Supervisor"
 
-SUPERVISOR_READY=0
+ensure_supervisor() {
+    local conf="/etc/supervisor/supervisord.conf"
+    local pidfile="/var/run/supervisord.pid"
+    local socket="/var/run/supervisor.sock"
+    local pid=""
 
-for ((i=0; i<60; i++)); do
+    command -v supervisorctl >/dev/null 2>&1 ||
+        fail "supervisorctl is not installed"
+
+    command -v supervisord >/dev/null 2>&1 ||
+        fail "supervisord is not installed"
+
+    [[ -r "$conf" ]] ||
+        fail "Supervisor configuration is missing: $conf"
+
+    mkdir -p /var/log/supervisor /var/run
+
+    # First check whether Supervisor is already responding.
     if supervisorctl pid >/dev/null 2>&1; then
-        SUPERVISOR_READY=1
-        break
+        log "Supervisor is already running and responding"
+        return 0
     fi
 
-    sleep 2
-done
+    # Check whether a Supervisor process exists but is still starting.
+    if pgrep -f '[s]upervisord' >/dev/null 2>&1; then
+        log "Supervisor process exists; waiting for its control socket"
+    else
+        # Remove stale PID/socket files only when no daemon is running.
+        if [[ -r "$pidfile" ]]; then
+            pid=$(cat "$pidfile" 2>/dev/null || true)
 
-if (( SUPERVISOR_READY == 0 )); then
-    fail "Vast.ai Supervisor is unavailable"
-fi
+            if [[ ! "$pid" =~ ^[1-9][0-9]*$ ]] ||
+               ! kill -0 "$pid" 2>/dev/null; then
+                log "Removing stale Supervisor PID and socket files"
+                rm -f "$pidfile" "$socket"
+            fi
+        elif [[ -S "$socket" ]]; then
+            log "Removing stale Supervisor socket"
+            rm -f "$socket"
+        fi
+
+        log "Supervisor is not running; starting it"
+
+        supervisord -c "$conf" \
+            >> "$LOG_DIR/supervisor-bootstrap.log" 2>&1 &
+    fi
+
+    # Wait for the Supervisor control interface.
+    for ((i=0; i<60; i++)); do
+        if supervisorctl pid >/dev/null 2>&1; then
+            log "Supervisor is ready (PID $(supervisorctl pid))"
+            return 0
+        fi
+
+        sleep 2
+    done
+
+    log "Supervisor bootstrap log:"
+    tail -n 60 "$LOG_DIR/supervisor-bootstrap.log" 2>/dev/null || true
+
+    fail "Supervisor did not become ready; check its configuration and logs"
+}
+
+ensure_supervisor
+
 
 # ==================================================
 # HUGGING FACE ENVIRONMENT
