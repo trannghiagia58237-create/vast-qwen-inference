@@ -25,7 +25,7 @@ SERVICE="llama-server"
 SERVICE_SCRIPT="/opt/supervisor-scripts/$SERVICE.sh"
 SERVICE_CONFIG="/etc/supervisor/conf.d/$SERVICE.conf"
 
-HOST="${LLAMA_HOST:-127.0.0.1}"
+HOST="${LLAMA_HOST:-0.0.0.0}"
 PORT="${LLAMA_PORT:-18002}"
 # Conservative default for a single 48-GB GPU with a ~29-GB Q8 model.
 # Override CTX_SIZE in the template environment if you have sufficient VRAM.
